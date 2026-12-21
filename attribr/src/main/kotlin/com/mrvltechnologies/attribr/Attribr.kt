@@ -854,28 +854,14 @@ public object Attribr {
     // -------------------------------------------------------------------------
 
     private fun flushQueue() {
-        val pending = eventQueue.peek()
-        if (pending.isEmpty()) return
-        logger.info("Flushing ${pending.size} queued event(s)")
-
-        for (event in pending) {
-            if (!(event.method == "DELETE" && event.endpoint == "attribr-delete-user-data") && !consentManager.isGranted) continue
-            val result = if (event.method == "DELETE") {
-                networkClient.delete(event.endpoint, event.payload)
-            } else {
-                networkClient.post(event.endpoint, event.payload)
-            }
-
-            when (result) {
-                is NetworkResult.Success -> {
-                    logger.debug("Flushed event ${event.id} (${event.kind.value})")
-                    eventQueue.remove(event.id)
-                }
-                is NetworkResult.Failure -> {
-                    logger.debug("Flush failed for event ${event.id} — keeping in queue")
-                    if (consentManager.isGranted) eventQueue.markFailed(event.id)
-                }
-            }
+        QueueDrain.run(
+            queue      = eventQueue,
+            logger     = logger,
+            isGranted  = { consentManager.isGranted },
+            generation = { consentManager.generation },
+        ) { event ->
+            if (event.method == "DELETE") networkClient.delete(event.endpoint, event.payload)
+            else networkClient.post(event.endpoint, event.payload)
         }
     }
 
